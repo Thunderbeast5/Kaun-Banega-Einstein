@@ -39,10 +39,12 @@ service cloud.firestore {
         // Any user can read student records for certificates/hall tickets
         allow read: if true;
 
-        // Only the school that owns this UDISE can create/update/delete students
-        allow write: if request.auth != null
-          && exists(/databases/$(database)/documents/schools/$(udise))
-          && get(/databases/$(database)/documents/schools/$(udise)).data.authUid == request.auth.uid;
+        // Only the school that owns this UDISE can create/update/delete students, or an admin
+        allow write: if request.auth != null && (
+          (exists(/databases/$(database)/documents/schools/$(udise))
+            && get(/databases/$(database)/documents/schools/$(udise)).data.authUid == request.auth.uid)
+          || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
       }
     }
 
@@ -50,8 +52,11 @@ service cloud.firestore {
     match /individual_students/{uid} {
       // Allow read for certificates and hall tickets, or by the owner
       allow read: if true;
-      // An individual student can only create/update their own document
-      allow write: if request.auth != null && request.auth.uid == uid;
+      // An individual student can only create/update their own document, or an admin
+      allow write: if request.auth != null && (
+        request.auth.uid == uid
+        || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
     }
 
     // ── Admins ───────────────────────────────────────────────────────────────

@@ -9,6 +9,7 @@ import HallTickets from '../components/Dashboard/HallTickets';
 import SchoolDetails from '../components/Dashboard/SchoolDetails';
 import DashboardSchedule from '../components/Dashboard/DashboardSchedule';
 import ViewStudents from '../components/Dashboard/ViewStudents';
+import SchoolResults from '../components/Dashboard/SchoolResults';
 import DashboardLayoutSkeleton from '../components/Dashboard/skeletons/DashboardLayoutSkeleton';
 import { auth, firestore } from '../lib/firebase';
 
@@ -70,6 +71,8 @@ const SchoolDashboard = () => {
         return <DashboardSchedule />;
       case 'view-students':
         return <ViewStudents schoolInfo={schoolInfo} />;
+      case 'results':
+        return <SchoolResults schoolInfo={schoolInfo} />;
       default:
         return <DashboardHome />;
     }

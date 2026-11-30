@@ -1,14 +1,50 @@
-import React, { useState, useRef } from 'react';
-import { FiAward, FiStar, FiDownload, FiTrendingUp, FiUploadCloud, FiLoader, FiAlertCircle, FiCheck } from 'react-icons/fi';
+import React, { useState, useRef, useEffect } from 'react';
+import { 
+  FiAward, FiStar, FiDownload, FiTrendingUp, FiUploadCloud, 
+  FiLoader, FiAlertCircle, FiCheck, FiUsers, FiSliders, FiCheckCircle 
+} from 'react-icons/fi';
 import * as XLSX from 'xlsx';
-import { collectionGroup, query, where, getDocs, doc, getDoc, setDoc } from 'firebase/firestore';
+import { 
+  collectionGroup, collection, query, where, getDocs, 
+  doc, getDoc, setDoc, writeBatch, serverTimestamp, onSnapshot 
+} from 'firebase/firestore';
 import { firestore } from '../../lib/firebase';
 
 const AdminResults = () => {
   const [stage, setStage] = useState('idle'); // idle | parsing | fetching | ready | publishing | published
   const [topPerformers, setTopPerformers] = useState([]);
+  const [mappedResults, setMappedResults] = useState([]);
+  const [totalRowsCount, setTotalRowsCount] = useState(0);
+  const [unmatchedAppNumbers, setUnmatchedAppNumbers] = useState([]);
   const [errorMsg, setErrorMsg] = useState('');
+  const [publishedCount, setPublishedCount] = useState(0);
+  const [resultsActiveInControls, setResultsActiveInControls] = useState(false);
+  const [togglingControls, setTogglingControls] = useState(false);
   const fileInputRef = useRef(null);
+
+  // Monitor Platform Controls live to show admin if results are currently visible to schools
+  useEffect(() => {
+    const unsub = onSnapshot(doc(firestore, 'settings', 'platformControls'), (snap) => {
+      if (snap.exists()) {
+        setResultsActiveInControls(snap.data()?.resultsVisible === true);
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  const handleTogglePlatformControls = async (enable) => {
+    setTogglingControls(true);
+    try {
+      await setDoc(doc(firestore, 'settings', 'platformControls'), {
+        resultsVisible: enable
+      }, { merge: true });
+    } catch (err) {
+      console.error('Failed to update platform controls:', err);
+      alert('Could not update platform controls.');
+    } finally {
+      setTogglingControls(false);
+    }
+  };
 
   const handleFileUpload = async (e) => {
     const file = e.target.files?.[0];
@@ -17,6 +53,8 @@ const AdminResults = () => {
     setStage('parsing');
     setErrorMsg('');
     setTopPerformers([]);
+    setMappedResults([]);
+    setUnmatchedAppNumbers([]);
 
     try {
       const buffer = await file.arrayBuffer();
@@ -41,76 +79,84 @@ const AdminResults = () => {
       const scoreKey = Object.keys(sampleRow).find(k => k.includes('score') || k.includes('marks'));
 
       if (!appKey || !scoreKey) {
-        throw new Error('Could not find Application Number or Score columns.');
+        throw new Error('Could not find Application Number or Score columns in spreadsheet.');
       }
 
-      // Map and sort by score descending
-      const mapped = rows
+      // Map rows
+      const allRows = rows
         .map(r => ({
           applicationNumber: String(r[appKey] || '').trim(),
           score: Number(r[scoreKey] || 0)
         }))
-        .filter(r => r.applicationNumber)
-        .sort((a, b) => b.score - a.score);
+        .filter(r => r.applicationNumber);
 
-      const top6 = mapped.slice(0, 6);
-      if (top6.length === 0) throw new Error('No valid rows found.');
+      if (allRows.length === 0) throw new Error('No valid student rows found in the file.');
+      setTotalRowsCount(allRows.length);
 
       setStage('fetching');
 
-      // Fetch student details from Firestore via collectionGroup
-      const appNumbers = top6.map(r => r.applicationNumber);
-      const rosterQuery = query(
-        collectionGroup(firestore, 'roster'),
-        where('applicationNumber', 'in', appNumbers)
-      );
-      
-      const rosterSnap = await getDocs(rosterQuery);
-      const studentMap = new Map();
+      // Fetch all students from Firestore: both school roster and individual students
+      const [rosterSnap, indSnap] = await Promise.all([
+        getDocs(collectionGroup(firestore, 'roster')),
+        getDocs(collection(firestore, 'individual_students'))
+      ]);
+
+      const studentDocMap = new Map();
       rosterSnap.forEach(d => {
-        studentMap.set(d.data().applicationNumber, d.data());
+        const data = d.data();
+        const appNo = (data.applicationNumber || d.id).trim().toUpperCase();
+        studentDocMap.set(appNo, { ref: d.ref, data, isRoster: true });
       });
 
-      // Assemble final array, fetching region from school if needed
-      const finalPerformers = [];
-      let rank = 1;
-      
-      for (const t of top6) {
-        const student = studentMap.get(t.applicationNumber);
-        if (!student) {
-          finalPerformers.push({
-            rank,
-            applicationNumber: t.applicationNumber,
-            name: 'Unknown Student',
-            school: 'Unknown School',
-            region: 'Unknown',
-            marks: t.score,
-            image: null
+      indSnap.forEach(d => {
+        const data = d.data();
+        const appNo = (data.applicationNumber || d.id).trim().toUpperCase();
+        studentDocMap.set(appNo, { ref: d.ref, data, isIndividual: true });
+      });
+
+      // Match each row from the Excel file
+      const validMatches = [];
+      const notFoundList = [];
+
+      for (const row of allRows) {
+        const cleanKey = row.applicationNumber.toUpperCase();
+        const matched = studentDocMap.get(cleanKey);
+        if (matched) {
+          validMatches.push({
+            applicationNumber: row.applicationNumber,
+            score: row.score,
+            student: matched.data,
+            ref: matched.ref,
           });
         } else {
-          // Fetch school to get taluka/region
-          let region = 'Unknown';
-          if (student.udise) {
-            const schoolDoc = await getDoc(doc(firestore, 'schools', student.udise));
-            if (schoolDoc.exists()) {
-              region = schoolDoc.data().taluka || schoolDoc.data().district || 'Unknown';
-            }
-          }
-
-          finalPerformers.push({
-            rank,
-            applicationNumber: t.applicationNumber,
-            name: student.name,
-            school: student.schoolName || 'Unknown School',
-            region,
-            marks: t.score,
-            image: student.photoUrl || null
-          });
+          notFoundList.push(row.applicationNumber);
         }
-        rank++;
       }
 
-      setTopPerformers(finalPerformers);
+      if (validMatches.length === 0) {
+        throw new Error('None of the application numbers in the Excel file matched students in the database.');
+      }
+
+      // Sort by score descending to assign overall rank
+      validMatches.sort((a, b) => b.score - a.score);
+      validMatches.forEach((item, index) => {
+        item.rank = index + 1;
+      });
+
+      // Build Top 6 Winners for the public leaderboard
+      const top6 = validMatches.slice(0, 6).map((item, idx) => ({
+        rank: idx + 1,
+        applicationNumber: item.applicationNumber,
+        name: item.student.name || 'Unknown Student',
+        school: item.student.schoolName || item.student.school || 'Unknown School',
+        region: item.student.taluka || item.student.district || 'Maharashtra',
+        marks: item.score,
+        image: item.student.photoUrl || null
+      }));
+
+      setTopPerformers(top6);
+      setMappedResults(validMatches);
+      setUnmatchedAppNumbers(notFoundList);
       setStage('ready');
 
     } catch (err) {
@@ -123,18 +169,47 @@ const AdminResults = () => {
   };
 
   const publishResults = async () => {
-    if (!topPerformers.length) return;
+    if (!mappedResults.length) return;
     setStage('publishing');
     setErrorMsg('');
+
     try {
+      // 1. Batch-write scores into each student's document across all schools
+      let batch = writeBatch(firestore);
+      let batchCount = 0;
+
+      for (const item of mappedResults) {
+        batch.update(item.ref, {
+          score: item.score,
+          stateRank: item.rank,
+          scorePublishedAt: serverTimestamp(),
+        });
+
+        batchCount++;
+        // Firestore batches accept up to 500 operations
+        if (batchCount >= 400) {
+          await batch.commit();
+          batch = writeBatch(firestore);
+          batchCount = 0;
+        }
+      }
+
+      if (batchCount > 0) {
+        await batch.commit();
+      }
+
+      // 2. Publish the Top 6 Winners for the public /results leaderboard
       await setDoc(doc(firestore, 'settings', 'topWinners'), {
         winners: topPerformers,
-        publishedAt: new Date().toISOString()
+        publishedAt: new Date().toISOString(),
+        totalEvaluated: mappedResults.length,
       });
+
+      setPublishedCount(mappedResults.length);
       setStage('published');
     } catch (err) {
       console.error(err);
-      setErrorMsg('Failed to publish results. Check Firestore permissions.');
+      setErrorMsg('Failed to publish results. Please verify Firestore admin permissions.');
       setStage('ready');
     }
   };
@@ -146,7 +221,31 @@ const AdminResults = () => {
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-6 mb-10">
         <div>
           <h2 className="text-3xl font-extrabold text-slate-900 tracking-tight mb-2">Examination Results</h2>
-          <p className="text-slate-600 font-medium">Process final scores and manage the ISRO prize winners.</p>
+          <p className="text-slate-600 font-medium">Process student scores, publish results to school dashboards, and manage the state leaderboard.</p>
+        </div>
+
+        {/* Live Platform Controls Status Pill */}
+        <div className="flex items-center gap-3">
+          <div className="bg-white border border-slate-200/80 rounded-2xl px-4 py-2.5 flex items-center gap-3 shadow-sm">
+            <span className={`w-3 h-3 rounded-full ${resultsActiveInControls ? 'bg-emerald-500 animate-pulse' : 'bg-slate-300'}`} />
+            <div className="text-left text-xs">
+              <span className="block font-bold text-slate-900">
+                School Dashboards: {resultsActiveInControls ? 'Results Visible' : 'Results Hidden'}
+              </span>
+              <span className="text-slate-400 font-medium">Controlled via Platform Controls</span>
+            </div>
+            <button
+              onClick={() => handleTogglePlatformControls(!resultsActiveInControls)}
+              disabled={togglingControls}
+              className={`ml-2 px-3 py-1.5 rounded-xl font-bold text-xs transition-colors cursor-pointer ${
+                resultsActiveInControls
+                  ? 'bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200'
+                  : 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200'
+              }`}
+            >
+              {togglingControls ? 'Updating...' : resultsActiveInControls ? 'Hide from Schools' : 'Show to Schools'}
+            </button>
+          </div>
         </div>
       </div>
 
@@ -165,21 +264,28 @@ const AdminResults = () => {
             <div className="w-16 h-16 bg-blue-50 text-blue-600 rounded-full flex items-center justify-center mb-4">
               <FiUploadCloud className="w-8 h-8" />
             </div>
-            <h3 className="text-xl font-bold text-slate-900 mb-2">Upload Score Sheet</h3>
-            <p className="text-slate-500 mb-6 max-w-md">
+            <h3 className="text-xl font-bold text-slate-900 mb-2">Upload Master Score Sheet</h3>
+            <p className="text-slate-500 mb-6 max-w-lg leading-relaxed text-sm">
               Upload an Excel (.xlsx) file with columns for <b>Application Number</b> and <b>Score</b>. 
-              The system will automatically find the top 6 students and fetch their profiles.
+              The system will match all students in the database, push marks directly to their respective school dashboards, and calculate the Top 6 state finalists.
             </p>
             <button 
               onClick={() => fileInputRef.current?.click()}
-              className="bg-slate-900 hover:bg-slate-800 text-white px-8 py-3 rounded-full font-bold shadow-md transition-all"
+              className="bg-slate-900 hover:bg-slate-800 text-white px-8 py-3 rounded-full font-bold shadow-md transition-all cursor-pointer"
             >
-              Select Excel File
+              Select Master Excel File
             </button>
+
             {stage === 'published' && (
-              <p className="mt-4 text-green-600 font-bold flex items-center gap-2">
-                <FiCheck className="w-5 h-5" /> Results published successfully!
-              </p>
+              <div className="mt-6 p-4 rounded-2xl bg-emerald-50 border border-emerald-200 text-emerald-800 max-w-lg text-sm">
+                <p className="font-bold flex items-center justify-center gap-2 mb-1">
+                  <FiCheck className="w-5 h-5 text-emerald-600" /> Results published successfully!
+                </p>
+                <p className="text-xs text-emerald-700 font-medium">
+                  Updated marks for <b>{publishedCount}</b> students across their respective school dashboards.
+                  {!resultsActiveInControls && ' (Currently hidden from schools until turned ON in Platform Controls above).'}
+                </p>
+              </div>
             )}
           </>
         ) : stage === 'parsing' || stage === 'fetching' || stage === 'publishing' ? (
@@ -187,26 +293,43 @@ const AdminResults = () => {
             <FiLoader className="w-10 h-10 text-blue-600 animate-spin mb-4" />
             <p className="font-bold text-slate-900 text-lg">
               {stage === 'parsing' && 'Analyzing spreadsheet...'}
-              {stage === 'fetching' && 'Retrieving student profiles from Firestore...'}
-              {stage === 'publishing' && 'Publishing results to live website...'}
+              {stage === 'fetching' && 'Retrieving all school student rosters from database...'}
+              {stage === 'publishing' && 'Saving scores to all student documents and school dashboards...'}
             </p>
+            <p className="text-slate-400 text-sm mt-1">Please keep this tab open while database writes complete.</p>
           </div>
         ) : (
           <div className="w-full">
-            <div className="flex items-center justify-between mb-4">
-              <h3 className="text-xl font-bold text-slate-900">Preview Top 6 Winners</h3>
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-4 mb-6">
+              <div className="text-left">
+                <h3 className="text-xl font-bold text-slate-900">Score Sheet Analyzed</h3>
+                <div className="flex items-center gap-3 mt-1.5 text-xs font-bold">
+                  <span className="text-slate-600 bg-slate-100 px-3 py-1 rounded-full">
+                    Total in Excel: {totalRowsCount}
+                  </span>
+                  <span className="text-emerald-700 bg-emerald-50 px-3 py-1 rounded-full border border-emerald-200">
+                    Matched in Database: {mappedResults.length}
+                  </span>
+                  {unmatchedAppNumbers.length > 0 && (
+                    <span className="text-amber-700 bg-amber-50 px-3 py-1 rounded-full border border-amber-200">
+                      Unmatched: {unmatchedAppNumbers.length}
+                    </span>
+                  )}
+                </div>
+              </div>
+
               <div className="flex gap-3">
                 <button 
                   onClick={() => setStage('idle')}
-                  className="px-5 py-2 text-slate-600 font-bold border border-slate-200 rounded-full hover:bg-slate-50"
+                  className="px-5 py-2 text-slate-600 font-bold border border-slate-200 rounded-full hover:bg-slate-50 cursor-pointer text-sm"
                 >
                   Cancel
                 </button>
                 <button 
                   onClick={publishResults}
-                  className="px-6 py-2 bg-amber-500 hover:bg-amber-600 text-white font-bold rounded-full shadow-md flex items-center gap-2"
+                  className="px-6 py-2.5 bg-blue-700 hover:bg-blue-800 text-white font-bold rounded-full shadow-md flex items-center gap-2 cursor-pointer text-sm"
                 >
-                  <FiTrendingUp className="w-4 h-4" /> Publish to Website
+                  <FiTrendingUp className="w-4 h-4" /> Publish Results to All School Dashboards
                 </button>
               </div>
             </div>
