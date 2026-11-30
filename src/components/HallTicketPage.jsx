@@ -152,15 +152,15 @@ const HallTicketPage = ({ studentData = {} }) => {
           <div className="grid grid-cols-2 gap-y-4 gap-x-8 text-sm">
             <div className="flex items-end border-b border-dashed border-slate-300 pb-1">
               <span className="w-28 font-bold text-slate-700">Exam Date</span>
-              <span className="font-bold text-blue-900 pl-2">24 November 2026</span>
+              <span className="font-bold text-blue-900 pl-2">20 December 2026</span>
             </div>
             <div className="flex items-end border-b border-dashed border-slate-300 pb-1 col-span-2">
               <span className="w-28 font-bold text-slate-700">Reporting Time</span>
-              <span className="font-bold text-blue-900 pl-2">09:30 AM</span>
+              <span className="font-bold text-blue-900 pl-2">10:30 AM</span>
             </div>
             <div className="flex items-end border-b border-dashed border-slate-300 pb-1">
               <span className="w-28 font-bold text-slate-700">Exam Time</span>
-              <span className="font-bold text-blue-900 pl-2">10:00 AM – 12:00 PM</span>
+              <span className="font-bold text-blue-900 pl-2">11:00 AM – 12:30 PM</span>
             </div>
             <div className="flex items-end border-b border-dashed border-slate-300 pb-1 col-span-2">
               <span className="w-28 font-bold text-slate-700">Venue</span>
