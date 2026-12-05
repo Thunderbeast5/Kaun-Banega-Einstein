@@ -117,6 +117,11 @@ const StudentRegistration = () => {
     event.preventDefault();
     setSubmitMessage('');
 
+    if (!photoFile) {
+      setSubmitMessage('Student photo is compulsory.');
+      return;
+    }
+
     if (form.password !== form.confirmPassword) {
       setSubmitMessage('Password and confirm password must match.');
       return;
@@ -374,7 +379,9 @@ const StudentRegistration = () => {
           <div className="relative rounded-[2rem] border border-white/60 shadow-sm bg-indigo-100 overflow-hidden">
             <div className="absolute inset-0 bg-white/40 backdrop-blur-md z-0" />
             <div className="relative z-10 p-8 md:p-10">
-              <h2 className="text-xl font-bold text-slate-900 mb-6 border-b border-white/40 pb-4">3. Student Photo</h2>
+              <h2 className="text-xl font-bold text-slate-900 mb-6 border-b border-white/40 pb-4">
+                3. Student Photo <span className="text-red-600">*</span>
+              </h2>
               
               {photoPreview ? (
                 <div className="flex items-center gap-5 p-4 bg-white/60 border border-white rounded-2xl shadow-sm">
@@ -413,6 +420,7 @@ const StudentRegistration = () => {
                     className="hidden"
                     accept="image/png,image/jpeg,image/jpg,image/webp"
                     onChange={handlePhotoChange}
+                    required
                   />
                 </label>
               )}

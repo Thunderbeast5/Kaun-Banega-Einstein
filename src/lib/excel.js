@@ -14,7 +14,7 @@ export const BULK_COLUMNS = [
   { header: 'Parent/Guardian Name', field: 'parentName', example: 'Rajesh Sharma', note: 'Required — Full name of parent or guardian' },
   { header: 'Relation',             field: 'relation',   example: 'father',        note: 'Required — father, mother or guardian' },
   { header: 'Mobile',               field: 'mobile',     example: '9876543210',    note: 'Required — 10-digit number without +91' },
-  { header: 'Photo Filename',       field: 'photoFile',  example: 'aarav.jpg',     note: 'Optional — Exact filename of the student\'s photo' },
+  { header: 'Photo Filename',       field: 'photoFile',  example: 'aarav.jpg',     note: 'Required — Exact filename of the student\'s photo' },
 ];
 
 /**
@@ -62,7 +62,7 @@ export async function parseBulkFile(file) {
   });
 
   // Check all required columns are present
-  const required = ['name', 'dob', 'grade', 'division', 'rollNumber', 'parentName', 'relation', 'mobile'];
+  const required = ['name', 'dob', 'grade', 'division', 'rollNumber', 'parentName', 'relation', 'mobile', 'photoFile'];
   const missing = required
     .filter(f => colMap[f] === undefined)
     .map(f => BULK_COLUMNS.find(c => c.field === f)?.header);

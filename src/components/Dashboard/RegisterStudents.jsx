@@ -70,6 +70,12 @@ const RegisterStudents = ({ schoolInfo }) => {
     const file = e.target.files[0];
     if (!file) return;
 
+    if (!['image/jpeg', 'image/png', 'image/jpg', 'image/webp'].includes(file.type)) {
+      setPhotoError('Only JPG, PNG, or WEBP images are allowed.');
+      e.target.value = '';
+      return;
+    }
+
     if (file.size > 1024 * 1024) {
       setPhotoError('Photo must be 1 MB or smaller.');
       e.target.value = '';
@@ -105,6 +111,12 @@ const RegisterStudents = ({ schoolInfo }) => {
 
   const handleSubmit = async (e) => {
     e.preventDefault();
+    if (!photoFile) {
+      setErrorMsg('Student photo is compulsory.');
+      setStatus('error');
+      return;
+    }
+
     setStatus('uploading');
     setErrorMsg('');
 
@@ -396,7 +408,9 @@ const RegisterStudents = ({ schoolInfo }) => {
 
             {/* 3. Student Photo */}
             <div>
-              <h3 className="text-lg font-bold text-slate-900 border-b border-white/50 pb-3 mb-4">3. Student Photo</h3>
+              <h3 className="text-lg font-bold text-slate-900 border-b border-white/50 pb-3 mb-4">
+                3. Student Photo <span className="text-red-600">*</span>
+              </h3>
 
               {photoPreview ? (
                 /* ── Preview ── */
@@ -442,6 +456,7 @@ const RegisterStudents = ({ schoolInfo }) => {
                     className="hidden"
                     accept="image/png,image/jpeg,image/jpg,image/webp"
                     onChange={handlePhotoChange}
+                    required
                   />
                 </label>
               )}

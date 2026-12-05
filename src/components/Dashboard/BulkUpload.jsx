@@ -33,6 +33,8 @@ function processRow(raw, udise, photoMap) {
   const appNumber = rollNumber ? generateApplicationNumber(udise, rollNumber) : null;
   const photoKey  = photoFile.toLowerCase();
   const photoMatched = photoKey ? photoMap.has(photoKey) : false;
+  if (!photoFile)                             errors.push('Photo filename required');
+  if (photoFile && !photoMatched)             errors.push('Photo file missing');
 
   return {
     name, dob, grade, division, rollNumber, parentName, relation, mobile, photoFile,
@@ -40,7 +42,7 @@ function processRow(raw, udise, photoMap) {
     appNumber,
     photoMatched,
     errors,
-    isValid: errors.length === 0 && !!appNumber,
+    isValid: errors.length === 0 && !!appNumber && photoMatched,
   };
 }
 
@@ -151,18 +153,16 @@ const BulkUpload = ({ schoolInfo }) => {
             return next;
           });
         } else {
-          // ── Photo upload (best-effort) ──────────────────────────────────────
+          // ── Compulsory photo upload ─────────────────────────────────────────
           let photoUrl = null;
           if (row.photoFile && photoMap.has(row.photoFile.toLowerCase())) {
-            try {
-              photoUrl = await uploadStudentPhoto(
-                photoMap.get(row.photoFile.toLowerCase()),
-                udise,
-                row.appNumber,
-              );
-            } catch {
-              // Photo upload failed — continue without photo, don't fail the row
-            }
+            photoUrl = await uploadStudentPhoto(
+              photoMap.get(row.photoFile.toLowerCase()),
+              udise,
+              row.appNumber,
+            );
+          } else {
+            throw new Error('Student photo is compulsory');
           }
 
           // ── Firestore write ─────────────────────────────────────────────────
